@@ -92,6 +92,31 @@ got="$(account_calls 1)"
 want="useradd --create-home --shell $shell player"$'\n'"usermod -g vagrant player"
 if [ "$got" = "$want" ]; then ok "where the folder is squashed, its group is the player's own"; else fail "player-account.sh: squashed: got [$got], want [$want]"; fi
 
+# Regression: on the bare kalilinux/kali-rolling image the player had no sudo (not installed) and
+# su refused the password (root's stayed locked). Root takes the player's hash; sudo is installed
+# where missing, and a box that can't install it still gets its account.
+root_calls() { # $1: what apt-get does (its exit status)
+  local dir="$tmp/root-$RANDOM"
+  mkdir -p "$dir/bin" "$dir/sudoers.d"
+  printf '%s\n' '$6$salt$hash' > "$dir/hash"
+  # Only these tools on PATH: the computer's own sudo out of sight.
+  for t in mkdir chmod cat cut; do ln -s "$(command -v "$t")" "$dir/bin/$t"; done
+  stub "$dir/bin" id "#!/bin/sh
+exit 0"
+  stub "$dir/bin" chpasswd "#!/bin/sh
+echo \"chpasswd \$* \$(cat)\" >> '$dir/calls'"
+  stub "$dir/bin" apt-get "#!/bin/sh
+echo \"apt-get \$*\" >> '$dir/calls'; exit $1"
+  sed "s|/etc/sudoers.d|$dir/sudoers.d|g" player-account.sh > "$dir/player-account.sh"
+  PATH="$dir/bin" account=player password_hash="$dir/hash" /bin/sh "$dir/player-account.sh" 2>"$dir/err" || echo "exit $?"
+  cat "$dir/calls" "$dir/err"
+}
+got="$(root_calls 0)"
+if contains "$got" 'chpasswd -e player:$6$salt$hash' && contains "$got" 'chpasswd -e root:$6$salt$hash'; then ok "root takes the player's password (su)"; else fail "player-account.sh: root's password: got [$got]"; fi
+if contains "$got" "update" && contains "$got" "install -y --no-install-recommends sudo"; then ok "sudo is installed where the box has none"; else fail "player-account.sh: sudo installed: got [$got]"; fi
+got="$(root_calls 1)"
+if ! contains "$got" "exit " && contains "$got" "sudo couldn't be installed"; then ok "a box that can't install sudo still gets its account"; else fail "player-account.sh: sudo out of reach: got [$got]"; fi
+
 # --- vm/desktop.sh: XFCE, the player signed in, the screen never locked ----------------------
 desktop="$(cat vm/desktop.sh)"
 for want in "install -y \$keep kali-desktop-xfce lightdm" "autologin-user=player" "systemctl set-default graphical.target" \

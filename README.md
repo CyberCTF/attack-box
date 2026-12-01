@@ -26,7 +26,9 @@ The launcher assembles one `sh` script from these parts, in this order:
 ## The contract with the launcher
 
 - The account is `player` (`ARG PLAYER=player`), with a home, passwordless sudo and a password of
-  the box's own; the launcher opens its shell as that account. `smoke-test.sh` checks it.
+  the box's own, which root takes too (so `su -` works with it); the launcher opens its shell as that
+  account. On an image without sudo (the bare `kalilinux/kali-rolling`), `player-account.sh`
+  installs it when the box reaches its archive. `smoke-test.sh` checks it.
 - The launcher pins this repository's output in its `src-tauri/attack-box.json`: the image by its
   digest, the commit that published it, and each script's SHA-256 there. It keeps no copy of the
   scripts: it downloads them at that commit and refuses one whose hash differs. A publish opens a

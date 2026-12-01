@@ -1,6 +1,7 @@
 #!/bin/sh
 # The attack box's player account, made by root where it is missing: "$account", with a home, a
-# login shell and sudo without a password. Where the shared folder ("$shared", mounted from the
+# login shell and sudo without a password (sudo itself installed where the image lacks it, as the
+# bare kalilinux/kali-rolling does). Where the shared folder ("$shared", mounted from the
 # computer running the lab) belongs to a user the box doesn't have, the account takes that user's
 # uid, and it joins the folder's group: the player writes there as that computer's user does.
 # Where the folder's mount writes as its owner whoever writes ("$shared_squashed" is 1), the folder's
@@ -10,7 +11,9 @@
 # can), while the box still checks the folder's permissions, so the account needs the group.
 # Where the launcher gave the account a password, "$password_hash" is a root-only file holding its
 # crypt(3) hash: handed to chpasswd on its standard input, so neither the password nor its hash is
-# ever on a command line. The screen locker, a login, su and SSH take that password; sudo asks none.
+# ever on a command line. Root takes the same hash: su (which asks for root's password) works with
+# it, even where sudo couldn't be installed. The screen locker, a login, su and SSH take that
+# password; sudo asks none.
 #
 # Run when the image is built (no shared folder then), at each start of a container box (its image
 # may predate the account, or the folder's owner may differ from the image's), and once when a VM
@@ -62,4 +65,20 @@ chmod 0440 "/etc/sudoers.d/$account"
 
 if [ -n "$password_hash" ] && [ -s "$password_hash" ]; then
   { printf '%s:' "$account"; cat "$password_hash"; } | chpasswd -e || echo "player-account: $account's password couldn't be set" >&2
+  { printf 'root:'; cat "$password_hash"; } | chpasswd -e || echo "player-account: root's password couldn't be set" >&2
+fi
+
+# sudo where the image has none, from its package manager, last (the account and su work already)
+# and best effort: a box with no way to the archive starts all the same. Installed once: a
+# container keeps it across its restarts.
+if ! command -v sudo >/dev/null 2>&1; then
+  wait_at_most=; if command -v timeout >/dev/null 2>&1; then wait_at_most='timeout 300'; fi
+  if command -v apt-get >/dev/null 2>&1; then
+    { $wait_at_most apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update && DEBIAN_FRONTEND=noninteractive $wait_at_most apt-get install -y --no-install-recommends sudo; } >/dev/null 2>&1 || :
+  elif command -v apk >/dev/null 2>&1; then
+    $wait_at_most apk add --no-cache sudo >/dev/null 2>&1 || :
+  elif command -v dnf >/dev/null 2>&1; then
+    $wait_at_most dnf install -y sudo >/dev/null 2>&1 || :
+  fi
+  command -v sudo >/dev/null 2>&1 || echo "player-account: sudo couldn't be installed (no package manager, or its archive out of reach)" >&2
 fi

@@ -7,6 +7,7 @@ adds it to a lab in one of two forms, both from this repository:
 | Form | What it is | Files |
 | --- | --- | --- |
 | Container | The `cyberctf/attack-box` image on Docker Hub, multi-arch (amd64, arm64), rebuilt weekly (Kali is a rolling release) | `Dockerfile`, `bashrc.cyberctf`, `player-account.sh`, `smoke-test.sh` |
+| Container with a desktop | `cyberctf/attack-box:desktop`, the same box plus Kali's XFCE on a VNC server of the player's own (the Dockerfile's `desktop` target) | `desktop/cyberctf-desktop`, `desktop/xstartup` |
 | VM | A set-up script the launcher runs in a Kali or Debian VM | `vm/kali.sh`, `vm/toolset.sh`, `vm/desktop.sh`, `player-account.sh` |
 
 ## The VM set-up
@@ -23,6 +24,21 @@ The launcher assembles one `sh` script from these parts, in this order:
    password file.
 4. `vm/desktop.sh`, for a box with a desktop: XFCE, `player` signed in by LightDM, no screen lock.
 
+## The container's desktop
+
+The `desktop` image runs nothing more than the headless one until the launcher's Screen opens. It
+then runs, as `player`:
+
+```sh
+docker exec -i --user player <box> cyberctf-desktop connect
+```
+
+which starts the desktop if it isn't running (TigerVNC's `Xtigervnc` on display `:1` with an XFCE
+session) and carries one VNC connection on its standard input and output. The server listens on the
+container's loopback only and asks for no password: the box publishes no port, nothing on the lab's
+network reaches it, and whoever can `docker exec` into the box already is the player. `start`,
+`stop` and `status` do what they say. `smoke-test.sh <image> desktop` checks all of it.
+
 ## The contract with the launcher
 
 - The account is `player` (`ARG PLAYER=player`), with a home, passwordless sudo and a password of
@@ -30,7 +46,7 @@ The launcher assembles one `sh` script from these parts, in this order:
   account. On an image without sudo (the bare `kalilinux/kali-rolling`), `player-account.sh`
   installs it when the box reaches its archive. `smoke-test.sh` checks it.
 - The launcher pins this repository's output in its `src-tauri/attack-box.json`: the image by its
-  digest, the commit that published it, and each script's SHA-256 there. It keeps no copy of the
+  digest (`image`; the one with a desktop as `desktop`), the commit that published it, and each script's SHA-256 there. It keeps no copy of the
   scripts: it downloads them at that commit and refuses one whose hash differs. A publish opens a
   pull request into the launcher's `dev` with the new pin (`.github/workflows/image.yml`, its `pin`
   job).
@@ -41,7 +57,7 @@ The launcher assembles one `sh` script from these parts, in this order:
 
 ```sh
 ./check.sh            # the scripts: the VM set-up's compositions parse, shellcheck
-./check.sh image      # the image built locally and smoke-tested
+./check.sh image      # both images built locally and smoke-tested
 ./check.sh all        # both
 ```
 

@@ -1,0 +1,67 @@
+#!/bin/sh
+# The attack box's desktop: XFCE on a VNC server of the player's own (TigerVNC's Xtigervnc), which
+# listens on the container's loopback only and asks for no password. Nothing reaches it from the
+# lab's network or the host: the launcher's Screen talks to it through `docker exec`
+# (`cyberctf-desktop connect`), as the player.
+#
+#   cyberctf-desktop start     start the desktop if it isn't running
+#   cyberctf-desktop connect   start it, then carry one VNC connection on stdin/stdout
+#   cyberctf-desktop stop      end it
+#   cyberctf-desktop status    exit 0 when it runs
+set -eu
+
+display=:1
+port=5901
+state=${XDG_RUNTIME_DIR:-/tmp}/cyberctf-desktop-$(id -u)
+log=$state/desktop.log
+
+running() {
+  [ -f "$state/pid" ] && kill -0 "$(cat "$state/pid")" 2>/dev/null
+}
+
+answers() {
+  socat /dev/null "TCP:127.0.0.1:$port,connect-timeout=1" 2>/dev/null
+}
+
+start() {
+  if running; then return 0; fi
+  mkdir -p "$state"
+  chmod 0700 "$state"
+  # A container stopped and started again keeps /tmp: the last server's lock and socket are stale.
+  rm -f "/tmp/.X${display#:}-lock" "/tmp/.X11-unix/X${display#:}"
+  cd "$HOME"
+  # Its own session, so it outlives the `docker exec` that started it.
+  setsid sh -c "
+    Xtigervnc $display -localhost -rfbport $port -SecurityTypes None -AlwaysShared \
+      -geometry 1440x900 -depth 24 -desktop 'Cyber CTF attack box' &
+    echo \$! > '$state/pid'
+    DISPLAY=$display /usr/local/lib/cyberctf/xstartup
+    kill \"\$(cat '$state/pid')\" 2>/dev/null
+    rm -f '$state/pid'
+  " > "$log" 2>&1 < /dev/null &
+  tries=0
+  until answers; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 60 ]; then
+      echo "cyberctf-desktop: the desktop did not start (see $log)" >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+}
+
+case "${1:-}" in
+  start) start ;;
+  connect)
+    start
+    exec socat STDIO "TCP:127.0.0.1:$port"
+    ;;
+  stop)
+    if running; then kill "$(cat "$state/pid")"; fi
+    ;;
+  status) running ;;
+  *)
+    echo "usage: cyberctf-desktop start|connect|stop|status" >&2
+    exit 2
+    ;;
+esac

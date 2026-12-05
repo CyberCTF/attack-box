@@ -171,16 +171,20 @@ kali_network() { # $1: the files cloud-init's netplan made in /run/systemd/netwo
   local dir="$tmp/kali-$RANDOM" f
   mkdir -p "$dir/run/systemd/network" "$dir/etc"
   echo 'ID=kali' > "$dir/etc/os-release"
-  for f in $1; do printf '[Match]\nName=eth0\n' > "$dir/run/systemd/network/$f"; done
+  for f in $1; do printf '[Match]\nName=eth0\n' > "$dir/run/systemd/network/$f"; chmod 640 "$dir/run/systemd/network/$f"; done
   stub "$dir/bin" apt-get "#!/bin/sh
 exit 0"
   sed -e "s|/etc/|$dir/etc/|g" -e "s|/run/|$dir/run/|g" vm/kali.sh > "$dir/kali.sh"
   PATH="$dir/bin:/usr/bin:/bin" /bin/sh "$dir/kali.sh" 2>&1 || echo "exit $?"
   ls "$dir/etc/systemd/network" 2>/dev/null
+  for f in "$dir"/etc/systemd/network/*; do [ -e "$f" ] && [ "$(stat -c %a "$f")" != 640 ] && echo "mode of $(basename "$f"): $(stat -c %a "$f")"; done
   cat "$dir/etc/NetworkManager/conf.d/90-cyberctf-networkd.conf" 2>/dev/null || true
 }
 got="$(kali_network "10-netplan-eth0.network 10-netplan-eth0.link")"
-if ! contains "$got" "exit " && contains "$got" "10-netplan-eth0.network" && contains "$got" "10-netplan-eth0.link" && contains "$got" "unmanaged-devices=interface-name:eth0;"; then
+# Regression: a plain copy was root's alone; networkd (its own user, netplan's files' group) couldn't
+# read it. The owner and group, which only root can set, are kept with the mode.
+contains "$(cat vm/kali.sh)" 'cp -p "$f" /etc/systemd/network/' || fail "kali.sh: netplan's files copied with their owner, group and mode"
+if ! contains "$got" "exit " && ! contains "$got" "mode of" && contains "$got" "10-netplan-eth0.network" && contains "$got" "10-netplan-eth0.link" && contains "$got" "unmanaged-devices=interface-name:eth0;"; then
   ok "cloud-init's network is kept on the disk, and NetworkManager leaves it to networkd"
 else
   fail "kali.sh with netplan's network: got [$got]"

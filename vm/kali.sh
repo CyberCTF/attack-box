@@ -8,12 +8,13 @@ keep='-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o D
 # The VM's network, as cloud-init set it up (netplan, for systemd-networkd), kept on its disk: Kali's
 # netplan doesn't set it up again at boot, so after a reboot the VM had no address and
 # NetworkManager (the desktop's) kept asking DHCP for one. networkd reads /etc as it does /run, and
-# NetworkManager leaves those interfaces to it.
+# NetworkManager leaves those interfaces to it. The copies keep netplan's owner and mode: root's,
+# readable by networkd's group only (a plain copy was root's alone, and networkd couldn't read it).
 names=''
 for f in /run/systemd/network/10-netplan-*; do
   [ -e "$f" ] || continue
   mkdir -p /etc/systemd/network
-  cp "$f" /etc/systemd/network/
+  cp -p "$f" /etc/systemd/network/
   case "$f" in *.network) names="$names $(sed -n 's/^Name=//p' "$f")" ;; esac
 done
 if [ -n "${names# }" ]; then

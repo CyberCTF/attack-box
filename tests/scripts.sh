@@ -125,6 +125,69 @@ for want in "install -y \$keep kali-desktop-xfce lightdm" "autologin-user=player
   "off xfce4-session /shutdown/LockScreen" "/etc/xdg/autostart/cyberctf-no-screen-lock.desktop" "/home/player/.config/autostart"; do
   contains "$desktop" "$want" || fail "desktop.sh: $want"
 done
+# Kali's cloud kernel (no display driver, mouse or USB) is replaced by its full kernel, which GRUB
+# boots by its menu title; a box on another kernel, or not amd64, keeps its own.
+desktop_run() { # $1: the running kernel, $2: dpkg's architecture
+  local dir="$tmp/desktop-$RANDOM"
+  mkdir -p "$dir/home/player" "$dir/boot/grub"
+  : > "$dir/boot/vmlinuz-7.1.5+kali-cloud-amd64"
+  : > "$dir/boot/vmlinuz-7.1.5+kali-amd64"
+  : > "$dir/boot/vmlinuz-6.19.2+kali-amd64"
+  printf "%s\n" "menuentry 'Kali GNU/Linux' {" "submenu 'Advanced options for Kali GNU/Linux' \$menuentry_id_option 'gnulinux-advanced-x' {" > "$dir/boot/grub/grub.cfg"
+  for tool in apt-get groupadd usermod chown chmod systemctl update-grub; do stub "$dir/bin" "$tool" "#!/bin/sh
+echo \"$tool \$*\" >> $dir/calls"; done
+  stub "$dir/bin" uname "#!/bin/sh
+echo '$1'"
+  stub "$dir/bin" dpkg "#!/bin/sh
+echo '$2'"
+  sed -e "s|/etc/|$dir/etc/|g" -e "s|/boot/|$dir/boot/|g" -e "s|/home/player|$dir/home/player|g" -e "s|/usr/local/bin/|$dir/|g" vm/desktop.sh > "$dir/desktop.sh"
+  PATH="$dir/bin:/usr/bin:/bin" keep="" /bin/sh "$dir/desktop.sh" 2>"$dir/err" || echo "exit $?"
+  cat "$dir/err"
+  [ -f "$dir/etc/default/grub.d/90-cyberctf-full-kernel.cfg" ] && echo "grub: $(cat "$dir/etc/default/grub.d/90-cyberctf-full-kernel.cfg")"
+  cat "$dir/calls"
+}
+got="$(desktop_run 7.1.5+kali-cloud-amd64 amd64)"
+if ! contains "$got" "exit " && contains "$got" "apt-get install -y linux-image-amd64" \
+  && contains "$got" 'grub: GRUB_DEFAULT="Advanced options for Kali GNU/Linux>Kali GNU/Linux, with Linux 7.1.5+kali-amd64"' \
+  && [ "$(printf '%s\n' "$got" | grep -c '^update-grub')" = 2 ]; then
+  ok "a box on Kali's cloud kernel gets its full kernel, booted by GRUB from the next start"
+else
+  fail "desktop.sh on the cloud kernel: got [$got]"
+fi
+for kernel in "7.1.5+kali-amd64 amd64" "6.12.0-cloud-arm64 arm64"; do
+  # shellcheck disable=SC2086 # the kernel and its architecture, split on purpose
+  got="$(desktop_run $kernel)"
+  if ! contains "$got" "exit " && ! contains "$got" "linux-image" && ! contains "$got" "grub" && contains "$got" "restart lightdm"; then
+    ok "a box on $kernel keeps its kernel"
+  else
+    fail "desktop.sh on $kernel: got [$got]"
+  fi
+done
+
+# --- vm/kali.sh: the VM's network kept across reboots ------------------------------------------
+# Regression: Kali's netplan didn't set up cloud-init's network again at boot; after a reboot the
+# box had no address and NetworkManager asked DHCP for one.
+kali_network() { # $1: the files cloud-init's netplan made in /run/systemd/network
+  local dir="$tmp/kali-$RANDOM" f
+  mkdir -p "$dir/run/systemd/network" "$dir/etc"
+  echo 'ID=kali' > "$dir/etc/os-release"
+  for f in $1; do printf '[Match]\nName=eth0\n' > "$dir/run/systemd/network/$f"; done
+  stub "$dir/bin" apt-get "#!/bin/sh
+exit 0"
+  sed -e "s|/etc/|$dir/etc/|g" -e "s|/run/|$dir/run/|g" vm/kali.sh > "$dir/kali.sh"
+  PATH="$dir/bin:/usr/bin:/bin" /bin/sh "$dir/kali.sh" 2>&1 || echo "exit $?"
+  ls "$dir/etc/systemd/network" 2>/dev/null
+  cat "$dir/etc/NetworkManager/conf.d/90-cyberctf-networkd.conf" 2>/dev/null || true
+}
+got="$(kali_network "10-netplan-eth0.network 10-netplan-eth0.link")"
+if ! contains "$got" "exit " && contains "$got" "10-netplan-eth0.network" && contains "$got" "10-netplan-eth0.link" && contains "$got" "unmanaged-devices=interface-name:eth0;"; then
+  ok "cloud-init's network is kept on the disk, and NetworkManager leaves it to networkd"
+else
+  fail "kali.sh with netplan's network: got [$got]"
+fi
+got="$(kali_network "")"
+if ! contains "$got" "exit " && ! contains "$got" "unmanaged"; then ok "a VM with no netplan network keeps its own"; else fail "kali.sh without netplan's network: got [$got]"; fi
+
 # --- nothing accepted on the player's behalf ---------------------------------------------------
 # No switch that accepts a licence, an agreement or terms for the player (comments aside): where a
 # vendor asks, its own window shows it and the player accepts it there. Moved from the launcher's

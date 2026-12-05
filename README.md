@@ -23,6 +23,12 @@ The launcher assembles one `sh` script from these parts, in this order:
 3. The player's account: `player-account.sh`, run by the launcher with the box's shared folder and
    password file.
 4. `vm/desktop.sh`, for a box with a desktop: XFCE, `player` signed in by LightDM, no screen lock.
+   On Kali's cloud kernel (no display driver, mouse or USB) it installs Kali's full kernel and makes
+   GRUB boot it: the launcher reboots the box after the set-up.
+
+Every VM keeps its network as cloud-init set it up: `vm/kali.sh` copies netplan's networkd files to
+`/etc/systemd/network` (Kali's netplan doesn't make them again at boot) and leaves those interfaces
+out of NetworkManager's hands.
 
 ## The container's desktop
 

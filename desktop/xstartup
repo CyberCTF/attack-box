@@ -1,0 +1,7 @@
+#!/bin/sh
+# The player's XFCE session on the attack box's VNC display (cyberctf-desktop): a session bus of
+# its own, and a screen that never blanks or locks (nobody is at a keyboard to unlock it; the
+# lockers' autostart entries are removed from the image).
+unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS
+xset s off -dpms 2>/dev/null || true
+exec dbus-launch --exit-with-session startxfce4

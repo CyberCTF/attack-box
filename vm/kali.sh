@@ -5,6 +5,24 @@ export DEBIAN_FRONTEND=noninteractive
 # Configuration files kept as they are; on a Debian made Kali, Debian's libraries renamed in Kali
 # (the t64 move) hand their files over to the new ones.
 keep='-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-overwrite'
+# The VM's network, as cloud-init set it up (netplan, for systemd-networkd), kept on its disk: Kali's
+# netplan doesn't set it up again at boot, so after a reboot the VM had no address and
+# NetworkManager (the desktop's) kept asking DHCP for one. networkd reads /etc as it does /run, and
+# NetworkManager leaves those interfaces to it. The copies keep netplan's owner and mode: root's,
+# readable by networkd's group only (a plain copy was root's alone, and networkd couldn't read it).
+names=''
+for f in /run/systemd/network/10-netplan-*; do
+  [ -e "$f" ] || continue
+  mkdir -p /etc/systemd/network
+  cp -p "$f" /etc/systemd/network/
+  case "$f" in *.network) names="$names $(sed -n 's/^Name=//p' "$f")" ;; esac
+done
+if [ -n "${names# }" ]; then
+  mkdir -p /etc/NetworkManager/conf.d
+  unmanaged=''
+  for n in $names; do unmanaged="${unmanaged}interface-name:$n;"; done
+  printf '[keyfile]\nunmanaged-devices=%s\n' "$unmanaged" > /etc/NetworkManager/conf.d/90-cyberctf-networkd.conf
+fi
 if ! grep -q '^ID=kali' /etc/os-release; then
   apt-get update
   apt-get install -y ca-certificates curl gnupg

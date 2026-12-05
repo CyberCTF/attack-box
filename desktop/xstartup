@@ -3,5 +3,17 @@
 # its own, and a screen that never blanks or locks (nobody is at a keyboard to unlock it; the
 # lockers' autostart entries are removed from the image).
 unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS
+# The server was started a moment ago and may not answer yet. A session started before it does
+# loses its bus (dbus-launch ends with the display it can't reach), and XFCE then comes up with
+# "Unable to contact settings server".
+tries=0
+until xset q >/dev/null 2>&1; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 150 ]; then
+    echo "xstartup: display $DISPLAY did not answer" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
 xset s off -dpms 2>/dev/null || true
 exec dbus-launch --exit-with-session startxfce4

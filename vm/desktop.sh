@@ -24,6 +24,19 @@ exit 0
 NOLOCK
 chmod 0755 /usr/local/bin/cyberctf-no-screen-lock
 printf '[Desktop Entry]\nType=Application\nName=No screen lock\nExec=/usr/local/bin/cyberctf-no-screen-lock\nNoDisplay=true\n' > /etc/xdg/autostart/cyberctf-no-screen-lock.desktop
+# Kali's cloud kernel (its amd64 image's) has no display driver, no PS/2 mouse and no USB: the VM's
+# screen stays a text console and the mouse does nothing. Its full kernel has them all, and GRUB
+# boots it from the next start (the launcher reboots the box after this set-up). GRUB names it by
+# its menu title: on its own, it sorts the cloud kernel first.
+if [ "$(dpkg --print-architecture)" = amd64 ] && case "$(uname -r)" in *-cloud-*) true ;; *) false ;; esac; then
+  apt-get install -y $keep linux-image-amd64
+  full="$(ls /boot/vmlinuz-*-amd64 | grep -v -- -cloud- | sed 's|.*/vmlinuz-||' | sort -V | tail -n 1)"
+  update-grub
+  advanced="$(sed -n "s/^submenu '\([^']*\)'.*/\1/p" /boot/grub/grub.cfg | head -n 1)"
+  mkdir -p /etc/default/grub.d
+  printf 'GRUB_DEFAULT="%s>%s, with Linux %s"\n' "$advanced" "${advanced#Advanced options for }" "$full" > /etc/default/grub.d/90-cyberctf-full-kernel.cfg
+  update-grub
+fi
 systemctl set-default graphical.target
 systemctl enable lightdm
 systemctl restart lightdm

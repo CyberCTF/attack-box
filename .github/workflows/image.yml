@@ -192,7 +192,8 @@ jobs:
 
   # The launcher's pin moved to the digests just published and verified, with this repository's
   # files as they are at this commit (player-account.sh, vm/): one pull request into the
-  # launcher's dev, which its owner merges.
+  # launcher's dev, which its owner merges. Pushed and opened by the organization's GitHub App,
+  # installed on the launcher's repository only: a token of an hour, limited to that repository.
   pin:
     needs: [publish, verify]
     runs-on: ubuntu-24.04
@@ -204,16 +205,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: attack-box
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.LAUNCHER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.LAUNCHER_APP_KEY }}
+          owner: Cyber-Courses # $LAUNCHER's owner and name
+          repositories: Cyber-CTF-Launcher
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ env.LAUNCHER }}
           ref: dev
-          token: ${{ secrets.LAUNCHER_TOKEN }}
+          token: ${{ steps.app.outputs.token }}
           path: launcher
       - name: Open the pin's pull request
         working-directory: launcher
         env:
-          GH_TOKEN: ${{ secrets.LAUNCHER_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP: ${{ steps.app.outputs.app-slug }}
           PINNED: ${{ env.IMAGE }}@${{ needs.publish.outputs.digest }}
           DESKTOP: ${{ env.IMAGE }}@${{ needs.publish.outputs.desktop }}
         run: |
@@ -235,8 +246,10 @@ jobs:
              | .image = $new | .desktop = $desktop | .commit = $commit | .files = $files' "$PIN" > "$RUNNER_TEMP/attack-box.json"
           mv "$RUNNER_TEMP/attack-box.json" "$PIN"
           branch="attack-box-pin-${PINNED: -12}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The commit is the app's, as its pull request.
+          bot="$APP[bot]"
+          git config user.name "$bot"
+          git config user.email "$(gh api "/users/$bot" --jq .id)+$bot@users.noreply.github.com"
           git checkout -q -b "$branch"
           git add "$PIN"
           git commit -qm "Attack box: pin ${PINNED#*@}" -m "Published and smoke-tested on amd64 and arm64 by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID, with the attack box's files at $GITHUB_SHA. With a desktop: ${DESKTOP#*@}."

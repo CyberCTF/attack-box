@@ -72,8 +72,10 @@ weekly run or a manual run publishes, only once both pass, then pulls the publis
 smoke-tests it again before pinning it in the launcher.
 
 It needs the Docker Hub organization's credentials (`DOCKER_ORGA`, `DOCKER_OAT`) and, for the pin,
-`LAUNCHER_TOKEN`: a token that can push a branch to the launcher's repository and open a pull
-request there.
+a GitHub App of the `Cyber-Courses` organization, installed on the launcher's repository only, with
+Contents and Pull requests read and write: its client ID in the variable `LAUNCHER_APP_CLIENT_ID`
+and a private key of it in the secret `LAUNCHER_APP_KEY`. Each run gets a token of an hour, limited
+to that repository; the pin's branch, commit and pull request are the app's.
 
 ## Verify the image
 

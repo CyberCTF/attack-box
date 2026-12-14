@@ -86,6 +86,20 @@ if [ "$form" = desktop ]; then
   [ "$again" = "RFB 003.008" ] || fail "a second connection to the desktop was refused (got '$again')"
   docker exec --user "$player" "$name" cyberctf-desktop stop
   ! docker exec --user "$player" "$name" cyberctf-desktop status || fail "the desktop does not stop"
+  # Screens opened at once (a Reconnect while the first still starts) start one desktop: two
+  # sessions on one display lost their session bus, and XFCE said it couldn't reach its settings.
+  for _ in 1 2 3; do
+    (sleep 8 | docker exec -i --user "$player" "$name" cyberctf-desktop connect >/dev/null 2>&1 &)
+  done
+  settings=0
+  for _ in $(seq 30); do
+    if docker exec "$name" pgrep -u "$player" -x xfsettingsd >/dev/null; then settings=1; break; fi
+    sleep 1
+  done
+  [ "$settings" = 1 ] || fail "XFCE's settings daemon does not run after Screens opened at once"
+  sessions=$(docker exec "$name" pgrep -c -u "$player" -x xfce4-session) || true
+  [ "$sessions" = 1 ] || fail "Screens opened at once started $sessions XFCE sessions, not one"
+  docker exec --user "$player" "$name" cyberctf-desktop stop
 else
   ! docker exec "$name" sh -c 'command -v cyberctf-desktop' >/dev/null || fail "the headless box carries the desktop"
 fi

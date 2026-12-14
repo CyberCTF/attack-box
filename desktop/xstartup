@@ -2,6 +2,10 @@
 # The player's XFCE session on the attack box's VNC display (cyberctf-desktop): a session bus of
 # its own, and a screen that never blanks or locks (nobody is at a keyboard to unlock it; the
 # lockers' autostart entries are removed from the image).
+#
+# The bus lives as long as the session (dbus-run-session). dbus-launch --exit-with-session ended
+# it when its input closed, and the desktop starts with its input on /dev/null: the bus could go
+# while XFCE was still starting, which then said "Unable to contact settings server".
 unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS
 xset s off -dpms 2>/dev/null || true
-exec dbus-launch --exit-with-session startxfce4
+exec dbus-run-session -- startxfce4

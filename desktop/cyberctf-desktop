@@ -27,6 +27,16 @@ start() {
   if running; then return 0; fi
   mkdir -p "$state"
   chmod 0700 "$state"
+  # One start at a time: a second Screen, or a Reconnect, while the first is still bringing the
+  # desktop up waits for it, then finds it running. Two at once each began a session on the same
+  # display, and their session buses died with the loser's: XFCE's "Unable to contact settings
+  # server". The desktop's own processes don't hold the lock (9>&- below).
+  exec 9>"$state/lock"
+  flock 9
+  if running; then
+    exec 9>&-
+    return 0
+  fi
   # A container stopped and started again keeps /tmp: the last server's lock and socket are stale.
   rm -f "/tmp/.X${display#:}-lock" "/tmp/.X11-unix/X${display#:}"
   cd "$HOME"
@@ -38,7 +48,7 @@ start() {
     DISPLAY=$display /usr/local/lib/cyberctf/xstartup
     kill \"\$(cat '$state/pid')\" 2>/dev/null
     rm -f '$state/pid'
-  " > "$log" 2>&1 < /dev/null &
+  " > "$log" 2>&1 < /dev/null 9>&- &
   tries=0
   until answers; do
     tries=$((tries + 1))
@@ -48,6 +58,7 @@ start() {
     fi
     sleep 0.5
   done
+  exec 9>&-
 }
 
 case "${1:-}" in

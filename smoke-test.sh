@@ -19,6 +19,13 @@ fail() {
   exit 1
 }
 
+# What the desktop ran and said, before failing on it.
+desktop_fail() {
+  docker exec "$name" ps -eo pid,user,stat,args | grep -E 'Xtigervnc|xfce|xfconf|xfsettings|dbus|xstartup' | grep -v grep || true
+  docker exec "$name" sh -c 'cat /tmp/cyberctf-desktop-*/desktop.log' 2>/dev/null | tail -60 || true
+  fail "$@"
+}
+
 docker run -d --init --name "$name" --hostname attacker --cap-add NET_ADMIN "$image" sleep infinity >/dev/null
 [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "the box does not stay up"
 echo "architecture: $(docker exec "$name" uname -m)"
@@ -80,12 +87,32 @@ if [ "$form" = desktop ]; then
     if docker exec "$name" pgrep -u "$player" -x xfce4-session >/dev/null; then session=1; break; fi
     sleep 1
   done
-  [ "$session" = 1 ] || fail "no XFCE session runs for $player on the desktop"
+  [ "$session" = 1 ] || desktop_fail "no XFCE session runs for $player on the desktop"
+  settings=0
+  for _ in $(seq 30); do
+    if docker exec "$name" pgrep -u "$player" -x xfsettingsd >/dev/null; then settings=1; break; fi
+    sleep 1
+  done
+  [ "$settings" = 1 ] || desktop_fail "XFCE's settings daemon does not run on the desktop"
   # A second Screen joins the same desktop.
   again=$(sleep 2 | docker exec -i --user "$player" "$name" cyberctf-desktop connect | head -c 11) || true
   [ "$again" = "RFB 003.008" ] || fail "a second connection to the desktop was refused (got '$again')"
   docker exec --user "$player" "$name" cyberctf-desktop stop
   ! docker exec --user "$player" "$name" cyberctf-desktop status || fail "the desktop does not stop"
+  # Screens opened at once (a Reconnect while the first still starts) start one desktop: two
+  # sessions on one display lost their session bus, and XFCE said it couldn't reach its settings.
+  for _ in 1 2 3; do
+    (sleep 8 | docker exec -i --user "$player" "$name" cyberctf-desktop connect >/dev/null 2>&1 &)
+  done
+  settings=0
+  for _ in $(seq 30); do
+    if docker exec "$name" pgrep -u "$player" -x xfsettingsd >/dev/null; then settings=1; break; fi
+    sleep 1
+  done
+  [ "$settings" = 1 ] || desktop_fail "XFCE's settings daemon does not run after Screens opened at once"
+  sessions=$(docker exec "$name" pgrep -c -u "$player" -x xfce4-session) || true
+  [ "$sessions" = 1 ] || desktop_fail "Screens opened at once started $sessions XFCE sessions, not one"
+  docker exec --user "$player" "$name" cyberctf-desktop stop
 else
   ! docker exec "$name" sh -c 'command -v cyberctf-desktop' >/dev/null || fail "the headless box carries the desktop"
 fi
